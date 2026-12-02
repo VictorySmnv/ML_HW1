@@ -51,20 +51,22 @@ with tab2:
     col1, col2 = st.columns(2)
     
     with col1:
-        st.subheader("Зависимость цены от года выпуска")
+        st.subheader("Зависимость selling_price от года выпуска")
         fig1, ax1 = plt.subplots(figsize=(6, 4))
         sns.scatterplot(data=df_eda, x='year', y='selling_price', alpha=0.3, color='teal', ax=ax1)
         ax1.set_xlabel("Год выпуска")
-        ax1.set_ylabel("Стоимость")
+        ax1.set_ylabel("selling_price")
         st.pyplot(fig1)
+        st.caption("Наблюдается нелинейная зависимость: цена резко возрастает для автомобилей новее 2010 года.")
 
     with col2:
-        st.subheader("Распределение цен по типу топлива")
+        st.subheader("Распределение selling_price по типу топлива")
         fig2, ax2 = plt.subplots(figsize=(6, 4))
         sns.boxplot(data=df_eda, x='fuel', y='selling_price', palette='Set2', ax=ax2)
         ax2.set_xlabel("Тип топлива")
-        ax2.set_ylabel("Стоимость")
+        ax2.set_ylabel("selling_price")
         st.pyplot(fig2)
+        st.caption("Дизельные автомобили имеют более высокий медианный уровень цен и больший разброс по сравнению с бензиновыми.")
 
     st.markdown("---")
     
@@ -72,30 +74,32 @@ with tab2:
     col3, col4 = st.columns(2)
     
     with col3:
-        st.subheader("Матрица корреляций Пирсона")
+        st.subheader("Матрица корреляций (Пирсон)")
         num_df = df_eda.select_dtypes(include=[np.number])
         corr_pearson = num_df.corr()
         fig3, ax3 = plt.subplots(figsize=(6, 5))
-        sns.heatmap(corr_pearson, annot=False, cmap='coolwarm', ax=ax3)
+        sns.heatmap(corr_pearson, annot=True, fmt=".2f", cmap='coolwarm', ax=ax3)
         st.pyplot(fig3)
+        st.caption("Корреляция Пирсона показывает линейную связь. Видна обратная зависимость между годом и пробегом.")
 
     with col4:
-        st.subheader("Матрица корреляций Phik")
+        st.subheader("Матрица корреляций (Phik)")
         try:
             import phik
             import warnings
             warnings.filterwarnings("ignore")
             
-            # Указываем интервальные колонки и исключаем name для ускорения расчета
+            # Указываем интервальные колонки и исключаем name для ускорения
             interval_cols = ['year', 'selling_price', 'km_driven', 'seats', 'max_power', 'engine', 'mileage', 'torque', 'max_torque_rpm']
             df_phik = df_eda.drop(columns=['name'], errors='ignore')
             
             phik_corr = df_phik.phik_matrix(interval_cols=interval_cols)
             fig4, ax4 = plt.subplots(figsize=(6, 5))
-            sns.heatmap(phik_corr, annot=False, cmap='Blues', ax=ax4)
+            sns.heatmap(phik_corr, annot=True, fmt=".2f", cmap='Blues', ax=ax4)
             st.pyplot(fig4)
+            st.caption("Матрица Phik выявляет нелинейные зависимости. Здесь видно более сильное влияние мощности и объема двигателя на цену.")
         except Exception as e:
-            st.info("Для отображения матрицы Phik убедитесь, что библиотека установлена.")
+            st.error(f"Ошибка при построении матрицы Phik: {e}")
 
 # ==========================================
 # ВКЛАДКА 1: ПРОГНОЗ
@@ -179,7 +183,7 @@ with tab1:
     # ВИЗУАЛИЗАЦИЯ ВАЖНОСТИ ПРИЗНАКОВ
     # ==========================================
     st.subheader("Анализ весов обученной модели")
-    st.write("На графике отображены наиболее влиятельные признаки (за исключением индивидуальных названий моделей).")
+    st.write("На графике отображены наиболее влиятельные признаки.")
     
     feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
     coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': model_coefs})
