@@ -5,26 +5,30 @@ import pickle
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# Загрузка
+# --- 1. ЗАГРУЗКА МОДЕЛИ И ДАННЫХ ---
 @st.cache_resource
 def load_models():
-    with open('pipeline_model.pkl', 'rb') as f:
-        pipeline = pickle.load(f)
+    with open('ridge_model.pkl', 'rb') as f:
+        model = pickle.load(f)
+    with open('scaler.pkl', 'rb') as f:
+        scaler = pickle.load(f)
+    with open('ohe_encoder.pkl', 'rb') as f:
+        ohe = pickle.load(f)
     with open('ui_data.pkl', 'rb') as f:
         ui_data = pickle.load(f)
-    return pipeline, ui_data
+    return model, scaler, ohe, ui_data
 
-pipeline, ui_data = load_models()
+model, scaler, ohe, ui_data = load_models()
 
-# Настройка страницы
+# --- 2. НАСТРОЙКА СТРАНИЦЫ ---
 st.set_page_config(page_title="Car Price Predictor", layout="wide")
-st.title("Прогноз стоимости автомобиля ")
+st.title("Прогноз стоимости автомобиля")
 st.write("Введите характеристики автомобиля, чтобы узнать его примерную стоимость.")
 
-# Создаем вкладки
+# --- 3. СОЗДАЕМ ВКЛАДКИ ---
 tab1, tab2 = st.tabs(["Прогноз", "Анализ данных"])
 
-# EDA
+# --- ВКЛАДКА 2: EDA ---
 with tab2:
     st.header("Визуальный анализ данных")
     st.write("Здесь представлены основные зависимости из тренировочного датасета.")
@@ -50,7 +54,7 @@ with tab2:
     ax2.set_title("Цена vs Топливо")
     st.pyplot(fig2)
 
-# --- Вкладка 1: прогноз ---
+# --- ВКЛАДКА 1: ПРОГНОЗ ---
 with tab1:
     st.sidebar.header("Характеристики авто")
 
@@ -92,23 +96,31 @@ with tab1:
 
     input_df_fe = create_features_for_app(input_df)
 
+    # Списки колонок
+    num_cols = ['year', 'km_driven', 'mileage', 'engine', 'max_power', 'torque', 'max_torque_rpm', 
+                'power_per_engine', 'year_squared', 'car_age', 'km_driven_log', 'name_len', 'is_luxury']
+    cat_cols = ['name', 'fuel', 'seller_type', 'transmission', 'owner', 'seats']
+
     st.subheader("Результат прогноза:")
     try:
-        prediction_log = pipeline.predict(input_df_fe)
+        # Трансформируем по отдельности
+        X_num = scaler.transform(input_df_fe[num_cols])
+        X_cat = ohe.transform(input_df_fe[cat_cols])
+        
+        # Склеиваем и предсказываем
+        X_final = np.hstack([X_num, X_cat])
+        prediction_log = model.predict(X_final)
         prediction = np.expm1(prediction_log)[0]
+        
         st.metric(label="Предсказанная стоимость", value=f"{prediction:,.0f} руб.")
     except Exception as e:
         st.error(f"Ошибка при предсказании: {e}")
 
-    st.subheader("Важность признаков")
-    feature_names = (
-        ['year', 'km_driven', 'mileage', 'engine', 'max_power', 'torque', 'max_torque_rpm', 
-         'power_per_engine', 'year_squared', 'car_age', 'km_driven_log', 'name_len', 'is_luxury'] +
-        list(pipeline.named_steps['preprocessor'].named_transformers_['cat'].get_feature_names_out(
-            ['name', 'fuel', 'seller_type', 'transmission', 'owner', 'seats']
-        ))
-    )
-    coefficients = pipeline.named_steps['regressor'].coef_
+    st.subheader("Важность признаков (веса модели)")
+    # Собираем имена признаков вручную
+    feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
+    coefficients = model.coef_
+    
     coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': coefficients})
     coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
     coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
