@@ -20,7 +20,7 @@ def load_models():
 
 model, scaler, ohe, ui_data = load_models()
 
-# Извлекаем коэффициенты для ручного расчета (на случай проблем с версиями)
+# Извлекаем веса для визуализации и ручного расчета
 model_coefs = model.coef_
 model_intercept = model.intercept_
 
@@ -30,7 +30,7 @@ st.title("Прогноз стоимости автомобиля")
 st.write("Введите характеристики автомобиля, чтобы получить оценку его рыночной стоимости.")
 
 # --- 3. СОЗДАЕМ ВКЛАДКИ ---
-tab1, tab2 = st.tabs(["Прогноз", "Анализ данных (EDA)"])
+tab1, tab2 = st.tabs(["Прогноз", "Анализ данных"])
 
 # ==========================================
 # ВКЛАДКА 2: EDA
@@ -57,7 +57,7 @@ with tab2:
         ax1.set_xlabel("Год выпуска")
         ax1.set_ylabel("selling_price")
         st.pyplot(fig1)
-        st.caption("Наблюдается нелинейная зависимость: цена резко возрастает для автомобилей новее 2010 года.")
+        st.caption("Наблюдается нелинейная (экспоненциальная) зависимость: стоимость автомобилей резко возрастает для машин, выпущенных после 2010 года. Это обосновывает добавление полиномиального признака (квадрата года) в модель.")
 
     with col2:
         st.subheader("Распределение selling_price по типу топлива")
@@ -66,7 +66,7 @@ with tab2:
         ax2.set_xlabel("Тип топлива")
         ax2.set_ylabel("selling_price")
         st.pyplot(fig2)
-        st.caption("Дизельные автомобили имеют более высокий медианный уровень цен и больший разброс по сравнению с бензиновыми.")
+        st.caption("Дизельные автомобили (Diesel) имеют более высокий медианный уровень цен и больший разброс. Наличие длинных «усов» и точек сверху указывает на присутствие дорогих премиальных автомобилей (выбросов) в выборке.")
 
     st.markdown("---")
     
@@ -80,7 +80,12 @@ with tab2:
         fig3, ax3 = plt.subplots(figsize=(6, 5))
         sns.heatmap(corr_pearson, annot=True, fmt=".2f", cmap='coolwarm', ax=ax3)
         st.pyplot(fig3)
-        st.caption("Корреляция Пирсона показывает линейную связь. Видна обратная зависимость между годом и пробегом.")
+        st.caption("""
+        **Интерпретация:**
+        * **year и selling_price (0.45):** Умеренная положительная связь — чем новее машина, тем она дороже.
+        * **km_driven и year (-0.40):** Обратная связь — чем старше автомобиль, тем больше у него пробег.
+        * **seats:** Почти не имеет линейной связи с ценой (0.12), что говорит о нелинейном характере влияния количества мест.
+        """)
 
     with col4:
         st.subheader("Матрица корреляций (Phik)")
@@ -89,15 +94,29 @@ with tab2:
             import warnings
             warnings.filterwarnings("ignore")
             
-            # Указываем интервальные колонки и исключаем name для ускорения
-            interval_cols = ['year', 'selling_price', 'km_driven', 'seats', 'max_power', 'engine', 'mileage', 'torque', 'max_torque_rpm']
-            df_phik = df_eda.drop(columns=['name'], errors='ignore')
+            # Копируем данные для обработки
+            df_phik = df_eda.copy()
+            
+            # Очищаем числовые признаки от единиц измерения (как в ноутбуке)
+            for col in ['mileage', 'engine', 'max_power']:
+                df_phik[col] = df_phik[col].astype(str).str.extract(r'(\d+\.?\d*)')[0].astype(float)
+            
+            # Убираем name (он тормозит расчет) и torque (там текст)
+            df_phik = df_phik.drop(columns=['name', 'torque'], errors='ignore')
+            
+            interval_cols = ['year', 'selling_price', 'km_driven', 'seats', 'max_power', 'engine', 'mileage']
             
             phik_corr = df_phik.phik_matrix(interval_cols=interval_cols)
             fig4, ax4 = plt.subplots(figsize=(6, 5))
             sns.heatmap(phik_corr, annot=True, fmt=".2f", cmap='Blues', ax=ax4)
             st.pyplot(fig4)
-            st.caption("Матрица Phik выявляет нелинейные зависимости. Здесь видно более сильное влияние мощности и объема двигателя на цену.")
+            st.caption("""
+            **Интерпретация:**
+            * В отличие от Пирсона, Phik улавливает нелинейные связи.
+            * **selling_price и max_power (0.87):** Очень сильная связь. Мощность двигателя — один из главных факторов ценообразования.
+            * **selling_price и engine (0.50):** Объем двигателя также сильно влияет на стоимость.
+            * **selling_price и mileage (0.65):** Расход топлива имеет высокую нелинейную связь с ценой (вероятно, из-за разделения на классы машин).
+            """)
         except Exception as e:
             st.error(f"Ошибка при построении матрицы Phik: {e}")
 
@@ -132,7 +151,7 @@ with tab1:
         }
         return pd.DataFrame([data])
 
-    # Обработка входных данных (CSV или ручной ввод)
+    # Обработка входных данных
     if uploaded_file is not None:
         input_df = pd.read_csv(uploaded_file)
         st.write("### Загруженные данные:")
@@ -151,7 +170,6 @@ with tab1:
         df['is_luxury'] = df['name'].apply(lambda x: 1 if x in luxury_brands else 0)
         return df
 
-    # Приводим названия колонок к нижнему регистру для совместимости с CSV
     input_df.columns = [c.lower() for c in input_df.columns]
     input_df_fe = create_features_for_app(input_df)
 
@@ -166,7 +184,6 @@ with tab1:
         X_cat = ohe.transform(input_df_fe[cat_cols])
         X_final = np.hstack([X_num, X_cat])
         
-        # Ручной расчет предсказания на основе весов
         prediction_log = np.dot(X_final, model_coefs) + model_intercept
         prediction = np.expm1(prediction_log)
         
@@ -188,10 +205,7 @@ with tab1:
     feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
     coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': model_coefs})
     
-    # Исключаем признаки, начинающиеся с 'name_', так как их слишком много
     coef_df = coef_df[~coef_df['Feature'].str.startswith('name_')]
-    
-    # Сортировка по абсолютному значению коэффициента
     coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
     coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
 
@@ -201,3 +215,10 @@ with tab1:
     ax5.set_xlabel("Значение коэффициента")
     ax5.set_ylabel("Признак")
     st.pyplot(fig5)
+    
+    st.caption("""
+    **Интерпретация графика:**
+    * **Положительные коэффициенты (вправо):** Увеличение признака повышает логарифм цены. Например, объем двигателя (`engine`), год в квадрате (`year_squared`) и дизельное топливо (`fuel_Diesel`) толкают цену вверх.
+    * **Отрицательные коэффициенты (влево):** Механическая коробка передач (`transmission_Manual`), количество мест (4 места) и большое число владельцев (`owner_Third Owner`) снижают стоимость автомобиля.
+    * **owner_Test Drive Car:** Имеет огромный положительный вес. В датасете такие машины, как правило, являются дорогими премиальными авто с минимальным пробегом.
+    """)
