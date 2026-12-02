@@ -165,13 +165,17 @@ with tab1:
     except Exception as e:
         st.error(f"Ошибка при предсказании. Проверьте формат данных: {e}")
 
-    # Визуализация весов модели
-    st.subheader("Важность признаков (веса модели)")
-    feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
-    coefficients = model.coef_
+st.subheader("Важность признаков (веса модели)")
     
-    coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': coefficients})
-    # Сортируем по модулю, чтобы показать самые влиятельные
+    # Собираем имена признаков
+    feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
+    coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': model_coefs})
+    
+    # ФИЛЬТР: убираем все признаки, которые начинаются с 'name_' 
+    # (названия конкретных моделей машин), чтобы график был читаемым
+    coef_df = coef_df[~coef_df['Feature'].str.startswith('name_')]
+    
+    # Сортируем по модулю коэффициента и берем топ-15
     coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
     coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
 
@@ -179,3 +183,4 @@ with tab1:
     sns.barplot(data=coef_df, x='Coefficient', y='Feature', palette='viridis', ax=ax)
     ax.set_title("Градация признаков по важности")
     st.pyplot(fig)
+
