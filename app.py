@@ -28,35 +28,70 @@ st.write("Введите характеристики автомобиля, чт
 # --- 3. СОЗДАЕМ ВКЛАДКИ ---
 tab1, tab2 = st.tabs(["Прогноз", "Анализ данных"])
 
-# --- ВКЛАДКА 2: EDA ---
+# ==========================================
+# ВКЛАДКА 2: EDA
+# ==========================================
 with tab2:
     st.header("Визуальный анализ данных")
-    st.write("Здесь представлены основные зависимости из тренировочного датасета.")
     
     @st.cache_data
     def load_eda_data():
         url = 'https://raw.githubusercontent.com/Murcha1990/MLDS_ML_2022/main/Hometasks/HT1/cars_train.csv'
         df = pd.read_csv(url)
-        df = df[df['selling_price'] < 5000000] # Убираем сильные выбросы для красоты графика
+        df = df[df['selling_price'] < 5000000] # Убираем сильные выбросы
         return df
 
     df_eda = load_eda_data()
 
-    st.subheader("Зависимость цены от года выпуска")
-    fig1, ax1 = plt.subplots(figsize=(10, 5))
-    sns.scatterplot(data=df_eda, x='year', y='selling_price', alpha=0.3, color='teal', ax=ax1)
-    ax1.set_title("Цена vs Год")
-    st.pyplot(fig1)
+    # Графики в колонках 
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.subheader("Цена и Год")
+        fig1, ax1 = plt.subplots(figsize=(6, 4))
+        sns.scatterplot(data=df_eda, x='year', y='selling_price', alpha=0.3, color='teal', ax=ax1)
+        st.pyplot(fig1)
 
-    st.subheader("Распределение цен по типу топлива")
-    fig2, ax2 = plt.subplots(figsize=(10, 5))
-    sns.boxplot(data=df_eda, x='fuel', y='selling_price', palette='Set2', ax=ax2)
-    ax2.set_title("Цена vs Топливо")
-    st.pyplot(fig2)
+    with col2:
+        st.subheader("Цена и Топливо")
+        fig2, ax2 = plt.subplots(figsize=(6, 4))
+        sns.boxplot(data=df_eda, x='fuel', y='selling_price', palette='Set2', ax=ax2)
+        st.pyplot(fig2)
 
-# --- ВКЛАДКА 1: ПРОГНОЗ ---
+    st.markdown("---")
+    
+    # Матрицы корреляции
+    col3, col4 = st.columns(2)
+    
+    with col3:
+        st.subheader("Матрица корреляций Пирсона)")
+        # Считаем только для числовых колонок
+        num_df = df_eda.select_dtypes(include=[np.number])
+        corr_pearson = num_df.corr()
+        fig3, ax3 = plt.subplots(figsize=(6, 5))
+        sns.heatmap(corr_pearson, annot=False, cmap='coolwarm', ax=ax3)
+        st.pyplot(fig3)
+
+    with col4:
+        st.subheader("Матрица корреляций Phik")
+        # Для phik нужны и числовые, и категориальные
+        try:
+            import phik
+            phik_corr = df_eda.phik_matrix()
+            fig4, ax4 = plt.subplots(figsize=(6, 5))
+            sns.heatmap(phik_corr, annot=False, cmap='Blues', ax=ax4)
+            st.pyplot(fig4)
+        except ImportError:
+            st.info("Библиотека phik не установлена. Добавьте её в requirements.txt для отображения графика.")
+
+# ==========================================
+# ВКЛАДКА 1: ПРОГНОЗ
+# ==========================================
 with tab1:
-    st.sidebar.header("Характеристики авто")
+    st.sidebar.header("Характеристики автомобиля")
+    
+    # ДОБАВЛЯЕМ ЗАГРУЗКУ CSV
+    uploaded_file = st.sidebar.file_uploader("Или загрузите CSV-файл с данными", type=["csv"])
 
     def user_input_features():
         brand = st.sidebar.selectbox("Марка", ui_data['brands'])
@@ -81,11 +116,18 @@ with tab1:
         }
         return pd.DataFrame([data])
 
-    input_df = user_input_features()
+    # Логика: если загружен CSV, берем данные оттуда, иначе из ползунков
+    if uploaded_file is not None:
+        input_df = pd.read_csv(uploaded_file)
+        st.write("### Загруженные данные:")
+        st.dataframe(input_df)
+    else:
+        input_df = user_input_features()
 
     def create_features_for_app(df):
         df = df.copy()
-        df['power_per_engine'] = df['max_power'] / df['engine']
+        # Защита от деления на ноль, если вдруг в CSV пришел 0
+        df['power_per_engine'] = df['max_power'] / df['engine'].replace(0, 1) 
         df['year_squared'] = df['year'] ** 2
         df['car_age'] = 2024 - df['year']
         df['km_driven_log'] = np.log1p(df['km_driven'])
@@ -94,38 +136,46 @@ with tab1:
         df['is_luxury'] = df['name'].apply(lambda x: 1 if x in luxury_brands else 0)
         return df
 
+    # Приводим названия колонок к нижнему регистру на случай CSV
+    input_df.columns = [c.lower() for c in input_df.columns]
+    
     input_df_fe = create_features_for_app(input_df)
 
-    # Списки колонок
     num_cols = ['year', 'km_driven', 'mileage', 'engine', 'max_power', 'torque', 'max_torque_rpm', 
                 'power_per_engine', 'year_squared', 'car_age', 'km_driven_log', 'name_len', 'is_luxury']
     cat_cols = ['name', 'fuel', 'seller_type', 'transmission', 'owner', 'seats']
 
     st.subheader("Результат прогноза:")
     try:
-        # Трансформируем по отдельности
         X_num = scaler.transform(input_df_fe[num_cols])
         X_cat = ohe.transform(input_df_fe[cat_cols])
-        
-        # Склеиваем и предсказываем
         X_final = np.hstack([X_num, X_cat])
-        prediction_log = model.predict(X_final)
-        prediction = np.expm1(prediction_log)[0]
         
-        st.metric(label="Предсказанная стоимость", value=f"{prediction:,.0f} руб.")
+        prediction_log = model.predict(X_final)
+        prediction = np.expm1(prediction_log)
+        
+        if uploaded_file is not None:
+            # Если это CSV, добавляем колонку с прогнозом и показываем
+            input_df['predicted_price'] = prediction
+            st.write("### Результаты прогноза для загруженных авто:")
+            st.dataframe(input_df[['name', 'year', 'predicted_price']])
+        else:
+            # Если это ползунки, показываем большую цифру
+            st.metric(label="Предсказанная стоимость", value=f"{prediction[0]:,.0f} руб.")
     except Exception as e:
-        st.error(f"Ошибка при предсказании: {e}")
+        st.error(f"Ошибка при предсказании. Проверьте формат данных: {e}")
 
+    # Визуализация весов модели
     st.subheader("Важность признаков (веса модели)")
-    # Собираем имена признаков вручную
     feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
     coefficients = model.coef_
     
     coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': coefficients})
+    # Сортируем по модулю, чтобы показать самые влиятельные
     coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
     coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
 
     fig, ax = plt.subplots(figsize=(10, 6))
     sns.barplot(data=coef_df, x='Coefficient', y='Feature', palette='viridis', ax=ax)
-    ax.set_title("Топ-15 самых важных признаков")
+    ax.set_title("Градация признаков по важности")
     st.pyplot(fig)
