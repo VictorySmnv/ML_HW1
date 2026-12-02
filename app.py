@@ -168,19 +168,17 @@ with tab1:
 st.subheader("Важность признаков (веса модели)")
     
     # Собираем имена признаков
-    feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
-    coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': model_coefs})
+feature_names = num_cols + list(ohe.get_feature_names_out(cat_cols))
+coef_df = pd.DataFrame({'Feature': feature_names, 'Coefficient': model_coefs})
     
-    # ФИЛЬТР: убираем все признаки, которые начинаются с 'name_' 
-    # (названия конкретных моделей машин), чтобы график был читаемым
-    coef_df = coef_df[~coef_df['Feature'].str.startswith('name_')]
+coef_df = coef_df[~coef_df['Feature'].str.startswith('name_')]
     
     # Сортируем по модулю коэффициента и берем топ-15
-    coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
-    coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
+coef_df['Abs_Coef'] = coef_df['Coefficient'].abs()
+coef_df = coef_df.sort_values(by='Abs_Coef', ascending=False).head(15)
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    sns.barplot(data=coef_df, x='Coefficient', y='Feature', palette='viridis', ax=ax)
-    ax.set_title("Градация признаков по важности")
-    st.pyplot(fig)
+fig, ax = plt.subplots(figsize=(10, 6))
+sns.barplot(data=coef_df, x='Coefficient', y='Feature', palette='viridis', ax=ax)
+ax.set_title("Градация признаков по важности")
+st.pyplot(fig)
 
